@@ -1,0 +1,13 @@
+{
+  "name": "cards",
+  "private": true,
+  "type": "module",
+  "description": "Cards: Teen Patti and Texas Hold'em odds at the table. Pick your cards, enter the pot and the bet, and see your chance to win and whether staying in pays. No build step: plain HTML, CSS and ES modules.",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "e2e": "node tests/app.e2e.mjs",
+    "serve": "python3 -m http.server 8766",
+    "preflop": "node tools/preflop.mjs 300000",
+    "icons": "node tools/build-icons.mjs"
+  }
+}
