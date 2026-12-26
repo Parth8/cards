@@ -85,7 +85,7 @@ try {
   });
 
   await step("players and how they play change the chance, and are remembered", async () => {
-    await p.click("#clear");
+    await p.click("#new");
     await pick("A", "spades");
     await pick("A", "hearts");
     await pick("A", "diamonds");
@@ -97,6 +97,46 @@ try {
     await p.reload();
     assert.equal(await p.textContent("#players"), "3");
     assert.equal(await p.getAttribute('#style button:has-text("Raising")', "aria-checked"), "true");
+  });
+
+  await step("blind players count as any hand; '+ a round' adds a round of stakes; New hand keeps the stake", async () => {
+    await p.click('#style button:has-text("Raising")');
+    await p.click("#new");
+    await pick("Q", "spades");
+    await pick("Q", "diamonds");
+    await pick("5", "clubs");
+    const seen = await chance();
+    await p.click("#bmore");
+    assert.equal(await p.textContent("#blind-opp"), "1");
+    const oneBlind = await chance();
+    assert.ok(oneBlind > seen + 3, `a blind player holds any cards, so a pair of queens does better: ${seen} → ${oneBlind}`);
+    await p.fill("#pot", "40");
+    await p.fill("#call", "10");
+    // you (10) + 2 seen players (10 each) + 1 blind player (5)
+    assert.equal(await p.textContent("#round"), "+ a round (35)");
+    await p.click("#round");
+    assert.equal(await p.inputValue("#pot"), "75");
+    assert.equal(await p.locator(".meter b").count(), 1, "the bar marks where it starts to pay");
+    await p.click("#new");
+    assert.equal(await p.inputValue("#pot"), "", "a new pot");
+    assert.equal(await p.inputValue("#call"), "10", "the same stake");
+    assert.equal(await p.locator(".slot.empty").count(), 3);
+    await p.click("#bfewer");
+  });
+
+  await step("house rule: A-2-3 lowest makes it a weaker hand", async () => {
+    await pick("A", "spades");
+    await pick("2", "diamonds");
+    await pick("3", "clubs");
+    const before = await p.textContent(".r-beats");
+    await p.click("#menu");
+    await p.click('#sheet button:has-text("Lowest")');
+    await p.click("#sheet .close");
+    assert.notEqual(await p.textContent(".r-beats"), before);
+    assert.match(await p.textContent(".r-beats"), /Beats 9\d%/);
+    await p.click("#menu");
+    await p.click('#sheet button:has-text("Second highest")');
+    await p.click("#sheet .close");
   });
 
   await step("Hold'em: two cards, then the flop; draws and outs; the turn and river", async () => {

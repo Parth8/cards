@@ -2,7 +2,8 @@
 //   Trail (three of a kind) · Pure sequence (straight flush) · Sequence (straight) ·
 //   Colour (flush) · Pair · High card
 // Sequences: A-K-Q is the highest, then A-2-3, then K-Q-J down to 4-3-2 (the most common
-// house rule). Suits never break a tie: identical ranks split the pot.
+// house rule; tables that rank A-2-3 highest or lowest are covered by `a23`). Suits never break
+// a tie: identical ranks split the pot.
 // Pure functions only. Tested in tests/teenpatti.test.mjs.
 
 import { rankOf, suitOf, rankChar, rankName, rankPlural, SUIT_NAME, remaining, draw, combinations, rng } from "../cards/deck.js";
@@ -17,13 +18,21 @@ export const CATEGORIES = [
 ];
 export const categoryName = (cat) => CATEGORIES.find((c) => c.cat === cat).name;
 
-const B = 15; // ranks 2–14 (and 15 for A-K-Q) fit in base 15
+const B = 17; // ranks 2–14, and 15–16 for the top sequences, fit in base 17
+
+/** Where A-2-3 ranks among sequences, by house rule. */
+export const A23 = {
+  second: { label: "Second highest", words: "A-K-Q highest, then A-2-3" },
+  high: { label: "Highest", words: "A-2-3 highest, then A-K-Q" },
+  low: { label: "Lowest", words: "A-2-3 the lowest, below 4-3-2" },
+};
+const A23_VALUE = { second: 14, high: 16, low: 3 }; // A-K-Q is 15; K-Q-J … 4-3-2 are 13 … 4
 
 /**
  * Score a 3-card hand: a bigger number is a better hand, equal numbers tie.
  * Returns { cat, score, top: ranks that decide ties, name }.
  */
-export function evaluate(hand) {
+export function evaluate(hand, a23 = "second") {
   const r = hand.map(rankOf).sort((a, b) => b - a);
   const flush = suitOf(hand[0]) === suitOf(hand[1]) && suitOf(hand[1]) === suitOf(hand[2]);
   const run = r[0] - r[1] === 1 && r[1] - r[2] === 1;
@@ -36,7 +45,7 @@ export function evaluate(hand) {
   } else if (run || lowAce) {
     cat = flush ? 5 : 4;
     // A-K-Q beats A-2-3, which beats K-Q-J … 4-3-2
-    top = [r[0] === 14 && r[1] === 13 ? 15 : lowAce ? 14 : r[0], 0, 0];
+    top = [r[0] === 14 && r[1] === 13 ? 15 : lowAce ? A23_VALUE[a23] : r[0], 0, 0];
   } else if (flush) {
     cat = 3;
     top = r;
@@ -71,15 +80,15 @@ function describe(cat, r, hand, lowAce) {
 
 /* ---------------- how strong is a hand, out of every possible hand ---------------- */
 
-let table = null;
+const tables = {};
 
-/** All 22,100 hands, scored once: for percentiles and for how common each kind of hand is. */
-function allHands() {
-  if (table) return table;
+/** All 22,100 hands, scored once per house rule: for percentiles and how common each kind is. */
+function allHands(a23 = "second") {
+  if (tables[a23]) return tables[a23];
   const scores = [];
   const counts = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
   for (const h of combinations(remaining([]), 3)) {
-    const e = evaluate(h);
+    const e = evaluate(h, a23);
     scores.push(e.score);
     counts[e.cat]++;
   }
@@ -93,42 +102,45 @@ function allHands() {
     pct.set(scores[i], (i + (j - i) / 2) / scores.length);
     i = j;
   }
-  table = { total: scores.length, counts, pct };
-  return table;
+  tables[a23] = { total: scores.length, counts, pct };
+  return tables[a23];
 }
 
 /** Share of all possible hands this hand beats (0–1), ties counted as half. */
-export const percentile = (score) => allHands().pct.get(score);
+export const percentile = (score, a23 = "second") => allHands(a23).pct.get(score);
 
 /** How many of the 22,100 hands are of each kind: { cat: count }, and the total. */
-export function categoryCounts() {
-  const t = allHands();
+export function categoryCounts(a23 = "second") {
+  const t = allHands(a23);
   return { counts: { ...t.counts }, total: t.total };
 }
 
 /* ---------------- the chance of winning against the other players ---------------- */
 
 /**
- * Win chance against `opponents` players whose hands are in the top `top` share of hands
- * (1 = any hand; 0.25 = only hands better than three quarters of all hands).
+ * Win chance against `opponents` players. Those who've seen their cards and stayed in hold
+ * hands in the top `top` share of all hands (1 = any hand; 0.25 = only hands better than three
+ * quarters of all hands); `blind` of them haven't looked, so theirs are any hand.
  *   mine: your three cards, or null if you're playing blind (your hand is unknown too)
+ *   a23: the house rule for A-2-3 (see A23)
  * Exact for one opponent with known cards; otherwise a simulation of `trials` deals.
  * Returns { win, tie, equity } where equity = win + a fair share of ties.
  */
-export function winChance({ mine = null, opponents = 1, top = 1, trials = 30000, seed } = {}) {
-  const t = allHands();
-  const floor = 1 - top; // opponents' hands must beat this share of all hands
-  const inRange = (h) => top >= 1 || t.pct.get(evaluate(h).score) >= floor;
+export function winChance({ mine = null, opponents = 1, blind = 0, top = 1, a23 = "second", trials = 30000, seed } = {}) {
+  const t = allHands(a23);
+  const floor = 1 - top; // seen opponents' hands must beat this share of all hands
+  const score = (h) => evaluate(h, a23).score;
+  const inRange = (h, p) => p < blind || top >= 1 || t.pct.get(score(h)) >= floor;
 
   if (mine && opponents === 1) {
-    const me = evaluate(mine).score;
+    const me = score(mine);
     let n = 0;
     let win = 0;
     let tie = 0;
     for (const h of combinations(remaining(mine), 3)) {
-      if (!inRange(h)) continue;
+      if (!inRange(h, 0)) continue;
       n++;
-      const s = evaluate(h).score;
+      const s = score(h);
       if (me > s) win++;
       else if (me === s) tie++;
     }
@@ -142,17 +154,17 @@ export function winChance({ mine = null, opponents = 1, top = 1, trials = 30000,
   let equity = 0;
   for (let k = 0; k < trials; k++) {
     let at = 0;
-    const me = mine ? evaluate(mine).score : evaluate(draw(pool, 3, random, (at += 3) - 3)).score;
+    const me = score(mine || draw(pool, 3, random, (at += 3) - 3));
     let best = -1;
     let level = 0; // how many opponents share the best score
     for (let p = 0; p < opponents; p++) {
       let h;
       for (let tries = 0; tries < 60; tries++) {
         h = draw(pool, 3, random, at);
-        if (inRange(h)) break;
+        if (inRange(h, p)) break;
       }
       at += 3;
-      const s = evaluate(h).score;
+      const s = score(h);
       if (s > best) {
         best = s;
         level = 1;

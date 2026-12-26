@@ -3,7 +3,8 @@
 
 export const KEYS = {
   game: "cards.game", // "teenpatti" | "poker"
-  table: "cards.table", // per game: { players, style }
+  table: "cards.table", // per game: { players, blindOpp, style, stake }
+  rules: "cards.rules", // house rules: { a23: "second" | "high" | "low" }
   theme: "cards.theme", // "light", or nothing for dark (read before first paint by theme.js)
 };
 

@@ -23,7 +23,7 @@ const LESSON = {
 
 const caption = ["Flop", "", "", "Turn", "River"];
 
-function hand({ you, board }) {
+function hand({ cards: { you, board } }) {
   if (!board.length) {
     const p = preflopPercentile(you);
     const words = startingWords(you);
@@ -85,6 +85,8 @@ export default {
     cards.you.length < 2 ? (cards.you.length ? "1 more card" : "Pick your 2 cards: a rank, then a suit") : "The flop is 3 cards: add all three",
   hand,
   simArgs: ({ cards, opponents, top }) => ({ hole: cards.you, board: cards.board, opponents, top, trials: 20000 }),
+  /** One more round of everyone calling the same amount. */
+  roundAmount: ({ opponents }, stake) => stake * (opponents + 1),
   words: { raise: "Raise", call: "Call", close: "Close call", fold: "Fold", bet: "Bet", check: "Check" },
   wordsLong: { raise: "Raise", call: "Call", fold: "Fold", close: "Close: calling about breaks even", bet: "Bet: you're likely ahead", check: "Check: no need to put money in" },
   tip: () => "",

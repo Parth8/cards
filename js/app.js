@@ -17,12 +17,25 @@ const GAMES = { teenpatti, poker };
 
 const state = {
   game: GAMES[store.read(store.KEYS.game)] ? store.read(store.KEYS.game) : "teenpatti",
-  blind: false,
+  blind: false, // you're playing blind (Teen Patti)
   opponents: 2,
+  blindOpp: 0, // of the others, how many are playing blind (Teen Patti)
   style: "any",
+  rules: { a23: "second", ...store.read(store.KEYS.rules, {}) },
   sim: null, // { key, result, final }
 };
 const ui = () => GAMES[state.game];
+
+/** Everything a game needs to know about the table right now. */
+const ctx = () => ({
+  cards: picker.cards(),
+  blind: state.blind,
+  opponents: state.opponents,
+  blindOpp: ui().canBlind ? Math.min(state.blindOpp, state.opponents) : 0,
+  top: STYLES[state.style].top,
+  rules: state.rules,
+});
+const simKey = (c) => JSON.stringify([state.game, ui().simArgs(c)]);
 
 /* ---------------- the picker and the inputs ---------------- */
 
@@ -33,11 +46,13 @@ $("#keypad").append(picker.keypad);
 function loadTable() {
   const saved = store.read(store.KEYS.table, {})[state.game] || {};
   state.opponents = Math.min(ui().maxPlayers, Math.max(1, saved.players || 2));
+  state.blindOpp = Math.min(state.opponents, Math.max(0, saved.blindOpp || 0));
   state.style = STYLES[saved.style] ? saved.style : "any";
+  $("#call").value = saved.stake || ""; // the stake usually stays the same hand to hand
 }
 function saveTable() {
   const all = store.read(store.KEYS.table, {});
-  all[state.game] = { players: state.opponents, style: state.style };
+  all[state.game] = { players: state.opponents, blindOpp: state.blindOpp, style: state.style, stake: $("#call").value };
   store.write(store.KEYS.table, all);
 }
 
@@ -58,6 +73,12 @@ function drawControls() {
   $("#players").textContent = String(state.opponents);
   $("#fewer").disabled = state.opponents <= 1;
   $("#more").disabled = state.opponents >= ui().maxPlayers;
+  $("#blind-row").hidden = !ui().canBlind;
+  $("#blind-opp").textContent = String(state.blindOpp);
+  $("#bfewer").disabled = state.blindOpp <= 0;
+  $("#bmore").disabled = state.blindOpp >= state.opponents;
+  $("#style-label").textContent = ui().canBlind ? "The seen players are" : "They're playing";
+  drawRound();
   $("#call-label").textContent = ui().callLabel;
   $("#call").placeholder = ui().callHint;
   $("#style").replaceChildren(
@@ -72,17 +93,26 @@ const amount = (el) => {
   return v === "" ? NaN : Number(v);
 };
 
+/** "+ a round": what one more round of everyone paying adds to the pot. */
+function drawRound() {
+  const call = amount($("#call"));
+  const add = call > 0 ? ui().roundAmount(ctx(), call) : 0;
+  $("#round").hidden = !add;
+  $("#round").textContent = `+ a round (${money(add)})`;
+  $("#round").dataset.add = String(add);
+}
+
 /* ---------------- working it out ---------------- */
 
 let timer = null;
 
 /** Something changed: show what's known at once, and start the win-chance sum. */
 function update() {
-  const cards = picker.cards();
+  const c = ctx();
   render();
-  if (!ui().ready(cards, state.blind)) return;
-  const args = ui().simArgs({ cards, blind: state.blind, opponents: state.opponents, top: STYLES[state.style].top });
-  const key = JSON.stringify([state.game, args]);
+  if (!ui().ready(c.cards, state.blind)) return;
+  const args = ui().simArgs(c);
+  const key = simKey(c);
   if (state.sim && state.sim.key === key) return; // only the money changed: no need to deal again
   state.sim = { key, result: null, final: false };
   clearTimeout(timer);
@@ -96,15 +126,17 @@ function update() {
 }
 
 function render() {
-  const cards = picker.cards();
+  const c = ctx();
+  const cards = c.cards;
   const box = $("#result");
+  drawRound();
   if (!ui().ready(cards, state.blind)) {
     box.className = "result empty";
     box.replaceChildren(h("p", { class: "hint", text: ui().hint(cards) }));
     return;
   }
-  const hand = ui().hand(cards, state.blind);
-  const sim = state.sim && state.sim.key === JSON.stringify([state.game, ui().simArgs({ cards, blind: state.blind, opponents: state.opponents, top: STYLES[state.style].top })]) ? state.sim : null;
+  const hand = ui().hand(c);
+  const sim = state.sim && state.sim.key === simKey(c) ? state.sim : null;
   const result = sim && sim.result;
   const pot = amount($("#pot"));
   const call = amount($("#call"));
@@ -128,9 +160,21 @@ function render() {
       h("span", { class: "r-num", text: result ? `${sim.final ? "" : "≈"}${pct(result.equity)}` : "…" }),
       h("span", { class: "r-sub", text: `chance to win against ${state.opponents} player${state.opponents === 1 ? "" : "s"}${state.style === "any" ? "" : ` (${STYLES[state.style].label.toLowerCase()})`}` })
     ),
+    result ? meter(result.equity, d) : null,
     d ? advice(d, result) : null,
     btn("Why?", () => whySheet(cards, hand, result, d, pot, call), "link why"),
     ].filter(Boolean)
+  );
+}
+
+/** Your chance as a bar, with a mark where it starts to pay: one glance says which side you're on. */
+function meter(equity, d) {
+  const mark = d && d.breakEven > 0 ? d.breakEven : null;
+  return h(
+    "div",
+    { class: "meter", "aria-hidden": "true" },
+    h("i", { style: `width:${(equity * 100).toFixed(1)}%` }),
+    mark !== null ? h("b", { style: `left:${(mark * 100).toFixed(1)}%` }) : null
   );
 }
 
@@ -141,7 +185,7 @@ function advice(d, result) {
     d.verdict === "bet" || d.verdict === "check"
       ? `Nothing to put in${d.verdict === "bet" ? ": you're likely ahead" : ""}.`
       : `Needs ${pct(d.breakEven)} to break even · ${d.ev >= 0 ? "+" : "−"}${money(Math.abs(d.ev))} on average`;
-  const tip = ui().tip({ opponents: state.opponents, verdict: d.verdict, equity: result.equity });
+  const tip = ui().tip({ ...ctx(), verdict: d.verdict, equity: result.equity });
   return h("div", { class: "r-advice" }, h("span", { class: "dot", "aria-hidden": "true" }), h("b", { text: words[d.verdict] }), h("span", { class: "r-detail", text: detail }), tip ? h("p", { class: "r-tip", text: tip }) : null);
 }
 
@@ -157,7 +201,8 @@ function whySheet(cards, hand, result, d, pot, call) {
       h(
         "p",
         {},
-        `About ${pct(result.equity)} against ${state.opponents} other player${state.opponents === 1 ? "" : "s"} holding ${STYLES[state.style].words}. `,
+        `About ${pct(result.equity)} against ${state.opponents} other player${state.opponents === 1 ? "" : "s"}`,
+        ctx().blindOpp ? ` (${ctx().blindOpp} playing blind, holding any cards; the rest holding ${STYLES[state.style].words}). ` : ` holding ${STYLES[state.style].words}. `,
         result.exact ? "Worked out exactly from every hand they could hold." : "Worked out by dealing the rest of the cards thousands of times.",
         result.tie > 0.005 ? ` That includes ${pct(result.tie)} of ties (the pot is split).` : ""
       ),
@@ -177,13 +222,20 @@ function whySheet(cards, hand, result, d, pot, call) {
 }
 
 function learnSheet() {
-  openSheet(ui().learnTitle, ...ui().learn());
+  openSheet(ui().learnTitle, ...ui().learn(ctx()));
 }
 
 function menuSheet() {
   const light = document.documentElement.dataset.theme === "light";
   openSheet(
     "Cards",
+    ...(ui().houseRules
+      ? ui().houseRules(state.rules, (rules) => {
+          state.rules = { ...state.rules, ...rules };
+          store.write(store.KEYS.rules, state.rules);
+          update();
+        })
+      : []),
     btn(light ? "Dark theme" : "Light theme", () => {
       setTheme(!light);
       closeSheet();
@@ -217,7 +269,13 @@ $("#game").addEventListener("click", (e) => {
   const b = e.target.closest("[data-game]");
   if (b && b.dataset.game !== state.game) setGame(b.dataset.game);
 });
-$("#fewer").addEventListener("click", () => ((state.opponents = Math.max(1, state.opponents - 1)), saveTable(), drawControls(), update()));
+$("#fewer").addEventListener("click", () => {
+  state.opponents = Math.max(1, state.opponents - 1);
+  state.blindOpp = Math.min(state.blindOpp, state.opponents);
+  saveTable();
+  drawControls();
+  update();
+});
 $("#more").addEventListener("click", () => ((state.opponents = Math.min(ui().maxPlayers, state.opponents + 1)), saveTable(), drawControls(), update()));
 $("#blind").addEventListener("click", () => {
   state.blind = !state.blind;
@@ -225,9 +283,18 @@ $("#blind").addEventListener("click", () => {
   drawControls();
   update();
 });
-$("#clear").addEventListener("click", () => picker.clear());
+$("#bfewer").addEventListener("click", () => ((state.blindOpp = Math.max(0, state.blindOpp - 1)), saveTable(), drawControls(), update()));
+$("#bmore").addEventListener("click", () => ((state.blindOpp = Math.min(state.opponents, state.blindOpp + 1)), saveTable(), drawControls(), update()));
+$("#new").addEventListener("click", () => {
+  $("#pot").value = ""; // a new hand: new cards and a new pot; the stake and the table stay
+  picker.clear();
+});
+$("#round").addEventListener("click", () => {
+  $("#pot").value = money((amount($("#pot")) || 0) + Number($("#round").dataset.add)).replace(/,/g, "");
+  render();
+});
 $("#pot").addEventListener("input", render);
-$("#call").addEventListener("input", render);
+$("#call").addEventListener("input", () => (saveTable(), render()));
 $("#learn").addEventListener("click", learnSheet);
 $("#menu").addEventListener("click", menuSheet);
 onInstallChange(() => {});

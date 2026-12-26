@@ -53,3 +53,24 @@ test("win chance: exact against one player, simulated against more, and narrower
   const blind = winChance({ mine: null, opponents: 3, seed: 2 });
   assert.ok(Math.abs(blind.equity - 0.25) < 0.02, `blind against 3 random hands is about a quarter: ${blind.equity}`);
 });
+
+test("house rules for A-2-3: second highest (default), highest, or lowest", async () => {
+  const { A23 } = await import("../js/teenpatti/engine.js");
+  const s = (h, r) => evaluate(parseAll(h), r).score;
+  assert.deepEqual(Object.keys(A23), ["second", "high", "low"]);
+  assert.ok(s("As Kd Qc", "second") > s("Ad 2c 3h", "second") && s("Ad 2c 3h", "second") > s("Ks Qd Jc", "second"));
+  assert.ok(s("Ad 2c 3h", "high") > s("As Kd Qc", "high"));
+  assert.ok(s("Ad 2c 3h", "low") < s("4s 3d 2c", "low") && s("Ad 2c 3h", "low") > s("As Kd Jc", "low"), "still a sequence: beats any colour");
+  assert.ok(percentile(s("Ad 2c 3h", "low"), "low") < percentile(s("Ad 2c 3h", "second"), "second"));
+});
+
+test("blind opponents hold any hand; seen ones who stay in hold better ones", () => {
+  const mine = parseAll("Qs Qd 5c");
+  const allSeen = winChance({ mine, opponents: 2, top: 0.25, seed: 9 });
+  const oneBlind = winChance({ mine, opponents: 2, blind: 1, top: 0.25, seed: 9 });
+  const allBlind = winChance({ mine, opponents: 2, blind: 2, top: 0.25, seed: 9 });
+  const random = winChance({ mine, opponents: 2, seed: 9 });
+  assert.ok(allSeen.equity < oneBlind.equity && oneBlind.equity < allBlind.equity, `${allSeen.equity} < ${oneBlind.equity} < ${allBlind.equity}`);
+  assert.ok(Math.abs(allBlind.equity - random.equity) < 0.015, "all blind is the same as any hands");
+  assert.equal(winChance({ mine, opponents: 1, blind: 1, top: 0.25 }).equity, winChance({ mine, opponents: 1 }).equity, "exact: one blind opponent");
+});

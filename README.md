@@ -16,9 +16,11 @@ No ads, no sign-ups, no build step. Same approach as [Chalk](https://github.com/
 1. **Pick the game:** Teen Patti or Hold'em.
 2. **Pick your cards** with two taps each: a rank, then a suit (either order). The highlighted slot fills and the highlight moves on. A card already picked can't be picked twice. Tap a card to change it.
 3. **Set the table:**
-   - How many other players are still in.
-   - How they're playing: **Any**, **Staying in** or **Raising**.
+   - How many other players are still in, and in Teen Patti how many of them are **playing blind**.
+   - How the seen players are playing: **Any**, **Staying in** or **Raising**.
    - The **pot**, and what it costs **to stay in** (chaal) or **to call**.
+   - **+ a round** adds one round of everyone paying to the pot. Blind players count as half a chaal.
+   - **New hand** clears the cards and the pot. Your stake and the table settings stay, since they rarely change between hands.
 
 It works everything out as you tap, with no button to press:
 
@@ -29,7 +31,7 @@ It works everything out as you tap, with no button to press:
   - Teen Patti: the share of all 22,100 possible hands it beats.
   - Hold'em before the flop: the share of starting hands it beats.
   - Hold'em after the flop: your draws and outs, with the exact chance of improving by the river.
-- **Your chance to win** against the players still in.
+- **Your chance to win** against the players still in, also drawn as a bar with a mark where staying in starts to pay.
 - **The advice:** Raise, Stay in or Call, Close call, or Pack or Fold. It shows the break-even chance and what the bet wins or loses on average. **Why?** explains the sum step by step.
 
 **Playing blind** (Teen Patti) works without cards: it gives the win chance for an unknown hand.
@@ -40,7 +42,7 @@ It works everything out as you tap, with no button to press:
   - Teen Patti against one player is exact: every possible opposing hand is checked.
   - Everything else is a simulation: the rest of the deck is dealt 20,000–30,000 times and the wins counted. Ties count as a share of the pot.
   - A quick estimate shows straight away; the precise number replaces it a moment later. The sums run in a background worker, so tapping never stutters.
-- **How they're playing.** Someone who keeps paying or raising usually holds more than a random hand.
+- **How they're playing.** Someone who keeps paying or raising usually holds more than a random hand. In Teen Patti, players who haven't looked at their cards (blind) hold any hand, so they're counted separately.
   - **Staying in** assumes their hands are in the top 60% of all hands.
   - **Raising** assumes the top 25%.
   - **Any** means any hand: use it when you've no idea, or they're playing blind.
@@ -66,7 +68,7 @@ Odds are averages over many hands: a good bet can still lose this one. Only play
 | Pair | two of a rank | 16.9% |
 | High card | none of the above | 74.4% |
 
-Sequences: A-K-Q is the highest, then A-2-3, then K-Q-J down to 4-3-2. This is the most common house rule. Variations such as Muflis, AK47 and jokers aren't covered.
+Sequences: by default A-K-Q is the highest, then A-2-3, then K-Q-J down to 4-3-2, the most common house rule. Tables that play A-2-3 as the highest or the lowest sequence can set that in the ⋯ menu, and every strength and win chance follows it. Variations such as Muflis, AK47 and jokers aren't covered.
 
 **Texas Hold'em:** the standard ranking, from straight flush down to high card, with the best five of your seven cards. An ace counts high or low in straights.
 

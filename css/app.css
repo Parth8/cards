@@ -150,6 +150,17 @@ main {
 .stepper button:disabled { opacity: 0.3; }
 .stepper b { min-width: 28px; text-align: center; font: 700 17px var(--num); color: var(--ink); }
 
+.chip.mini { align-self: flex-start; min-height: 30px; padding: 4px 10px; font-size: 12px; }
+
+/* your chance, with a mark where staying in starts to pay */
+.meter { position: relative; height: 6px; border-radius: 3px; background: var(--press); margin: 2px 0; }
+.meter i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--ink-soft); opacity: 0.55; transition: width 0.25s ease; }
+.result.v-raise .meter i, .result.v-call .meter i, .result.v-bet .meter i { background: var(--go); opacity: 0.8; }
+.result.v-close .meter i { background: var(--maybe); opacity: 0.8; }
+.result.v-fold .meter i { background: var(--stop); opacity: 0.8; }
+.meter b { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink); }
+.sheet-label { font-size: 12px !important; font-weight: 600; color: var(--muted) !important; margin-top: 4px !important; }
+
 .foot { margin: 2px 0 0; text-align: center; font-size: 11.5px; color: var(--muted); }
 
 /* ---------------- sheets ---------------- */

@@ -3,7 +3,7 @@
 // screen (js/app.js) uses these through the same interface as poker's.
 
 import { h } from "../core/dom.js";
-import { evaluate, percentile, categoryCounts, CATEGORIES } from "./engine.js";
+import { evaluate, percentile, categoryCounts, CATEGORIES, A23 } from "./engine.js";
 import { strengthWord, pct } from "../cards/odds.js";
 
 /** One line on what this kind of hand means, to learn strong from weak while playing. */
@@ -16,10 +16,10 @@ const LESSON = {
   1: "No pair, colour or sequence: most hands (74%) are like this. Only the high cards count: ace high is the best of them, and anything below king high is weak.",
 };
 
-function hand({ you }, blind) {
+function hand({ cards: { you }, blind, rules }) {
   if (blind) return { title: "Playing blind", tag: "Cards unseen", note: "You haven't looked, so nobody knows your hand, you included. Blind players put in half the stake: the win chance below is for an unknown hand." };
-  const e = evaluate(you);
-  const p = percentile(e.score);
+  const e = evaluate(you, rules.a23);
+  const p = percentile(e.score, rules.a23);
   const cat = CATEGORIES.find((c) => c.cat === e.cat);
   return {
     title: e.name,
@@ -31,8 +31,8 @@ function hand({ you }, blind) {
   };
 }
 
-function learn() {
-  const { counts, total } = categoryCounts();
+function learn({ rules }) {
+  const { counts, total } = categoryCounts(rules.a23);
   return [
     h("p", { class: "lead", text: "Highest first. Three cards each; the best hand wins. Suits never break a tie." }),
     h(
@@ -42,7 +42,7 @@ function learn() {
         h("li", {}, h("div", { class: "rk-head" }, h("b", { text: c.name }), h("span", { class: "odds", text: `${pct(counts[c.cat] / total)} of hands` })), h("span", { class: "rk-ex", text: c.example }), h("small", { text: cap(c.also) }))
       )
     ),
-    h("p", { class: "note", text: "Sequences: A-K-Q is the highest, then A-2-3, then K-Q-J down to 4-3-2. Some tables play A-2-3 as the lowest: check your house rules." }),
+    h("p", { class: "note", text: `Sequences: ${A23[rules.a23].words}; otherwise the highest card decides (K-Q-J down to 4-3-2). Tables differ on A-2-3: set yours in the ⋯ menu.` }),
     h("p", { class: "note", text: "Equal hands: in a pair, the third card decides; otherwise compare the highest card, then the next." }),
   ];
 }
@@ -60,7 +60,39 @@ export default {
   ready: (cards, blind) => blind || cards.you.length === 3,
   hint: (cards) => (cards.you.length ? `${3 - cards.you.length} more card${cards.you.length === 2 ? "" : "s"}` : "Pick your 3 cards: a rank, then a suit"),
   hand,
-  simArgs: ({ cards, blind, opponents, top }) => ({ mine: blind ? null : cards.you, opponents, top, trials: 30000 }),
+  simArgs: ({ cards, blind, opponents, blindOpp, top, rules }) => ({ mine: blind ? null : cards.you, opponents, blind: blindOpp, top, a23: rules.a23, trials: 30000 }),
+  /**
+   * One more round of everyone paying: blind players pay half a seen player's chaal. `stake`
+   * is your own: a seen chaal if you've seen your cards, a blind stake if you're blind.
+   */
+  roundAmount: ({ blind, opponents, blindOpp }, stake) => {
+    const seenChaal = blind ? stake * 2 : stake;
+    return (blind ? stake : seenChaal) + (opponents - blindOpp) * seenChaal + blindOpp * (seenChaal / 2);
+  },
+  houseRules: (rules, change) => [
+    h("p", { class: "sheet-label", text: "A-2-3 sequence (house rule)" }),
+    h(
+      "div",
+      { class: "seg small", role: "radiogroup", "aria-label": "Where A-2-3 ranks" },
+      Object.entries(A23).map(([id, r]) =>
+        h(
+          "button",
+          {
+            type: "button",
+            role: "radio",
+            "aria-checked": String(rules.a23 === id),
+            on: {
+              click: (e) => {
+                change({ a23: id });
+                for (const b of e.currentTarget.parentElement.children) b.setAttribute("aria-checked", String(b === e.currentTarget));
+              },
+            },
+          },
+          r.label
+        )
+      )
+    ),
+  ],
   words: { raise: "Raise", call: "Stay in", close: "Close call", fold: "Pack", bet: "Stay in", check: "Stay in" },
   wordsLong: { raise: "Raise (bet more than the chaal)", call: "Stay in (pay the chaal)", fold: "Pack (fold)", close: "Close: staying in about breaks even" },
   tip: ({ opponents, verdict }) =>

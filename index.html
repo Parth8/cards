@@ -39,7 +39,7 @@
       <div id="slots"></div>
       <div class="hand-tools">
         <button type="button" class="chip" id="blind" aria-pressed="false" hidden>Playing blind</button>
-        <button type="button" class="chip" id="clear">Clear cards</button>
+        <button type="button" class="chip" id="new">New hand</button>
       </div>
     </section>
 
@@ -54,12 +54,20 @@
           <button type="button" id="more" aria-label="One player more">+</button>
         </div>
       </div>
+      <div class="field players" id="blind-row" hidden>
+        <span>Of them, playing blind</span>
+        <div class="stepper">
+          <button type="button" id="bfewer" aria-label="One blind player fewer">−</button>
+          <b id="blind-opp" aria-live="polite">0</b>
+          <button type="button" id="bmore" aria-label="One blind player more">+</button>
+        </div>
+      </div>
       <div class="field">
         <span id="style-label">They're playing</span>
         <div class="seg small" role="radiogroup" aria-labelledby="style-label" id="style"></div>
       </div>
       <div class="money">
-        <label class="field"><span>Pot</span><input id="pot" inputmode="decimal" autocomplete="off" placeholder="0" enterkeyhint="next"></label>
+        <div class="field"><label for="pot">Pot</label><input id="pot" inputmode="decimal" autocomplete="off" placeholder="0" enterkeyhint="next"><button type="button" class="chip mini" id="round" hidden>+ a round</button></div>
         <label class="field"><span id="call-label">To stay in</span><input id="call" inputmode="decimal" autocomplete="off" placeholder="0" enterkeyhint="done"></label>
       </div>
     </section>

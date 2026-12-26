@@ -2,7 +2,7 @@
 // Bump VERSION with every release, so phones swap the whole cache at once.
 // tests/sw.test.mjs checks that FILES lists every script and stylesheet.
 
-const VERSION = "cards-v1";
+const VERSION = "cards-v2";
 const FILES = [
   "./",
   "index.html",
