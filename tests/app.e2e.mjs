@@ -47,7 +47,7 @@ try {
     await pick("9", "clubs");
     assert.match(await result(), /Pair of kings/);
     assert.match(await result(), /Beats 90% of all hands/);
-    assert.equal(await p.locator(".keypad.done").count(), 1, "the keypad steps aside once every card is picked");
+    assert.equal(await p.locator(".keypad.done").count(), 1, "the keypad dims once every card is picked");
     const c = await chance();
     assert.ok(c > 76 && c < 84, `about 80% against two players: ${c}`);
     assert.match(await result(), /Add the pot and the stake/);
@@ -65,7 +65,7 @@ try {
 
   await step("change one card; a weak hand says it's a high card, and to pack when it costs too much", async () => {
     await p.click(".slot >> nth=0");
-    assert.equal(await p.locator(".keypad.done").count(), 0, "keypad back to change the card");
+    assert.equal(await p.locator(".keypad.done").count(), 0, "keypad live again to change the card");
     await pick("7", "diamonds");
     assert.match(await result(), /High card: king high/);
     assert.equal(await p.textContent(".tag.weak"), "High card");
@@ -113,7 +113,7 @@ try {
     await p.fill("#pot", "40");
     await p.fill("#call", "10");
     // you (10) + 2 seen players (10 each) + 1 blind player (5)
-    assert.equal(await p.textContent("#round"), "+ a round (35)");
+    assert.equal(await p.textContent("#round"), "+35");
     await p.click("#round");
     assert.equal(await p.inputValue("#pot"), "75");
     assert.equal(await p.locator(".meter b").count(), 1, "the bar marks where it starts to pay");
@@ -128,12 +128,12 @@ try {
     await pick("A", "spades");
     await pick("2", "diamonds");
     await pick("3", "clubs");
-    const before = await p.textContent(".r-beats");
+    const before = await p.textContent(".r-lines p >> nth=0");
     await p.click("#menu");
     await p.click('#sheet button:has-text("Lowest")');
     await p.click("#sheet .close");
-    assert.notEqual(await p.textContent(".r-beats"), before);
-    assert.match(await p.textContent(".r-beats"), /Beats 9\d%/);
+    assert.notEqual(await p.textContent(".r-lines p >> nth=0"), before);
+    assert.match(await p.textContent(".r-lines p >> nth=0"), /Beats 9\d%/);
     await p.click("#menu");
     await p.click('#sheet button:has-text("Second highest")');
     await p.click("#sheet .close");
@@ -146,11 +146,14 @@ try {
     await pick("K", "hearts");
     assert.match(await result(), /Ace-king suited/);
     assert.match(await result(), /Better than 9\d% of starting hands/);
+    await p.click(".key.back");
+    assert.match(await result(), /1 more card/, "⌫ takes back the last card");
+    await pick("K", "hearts");
     await pick("Q", "hearts");
     assert.match(await result(), /The flop is 3 cards/);
     await pick("7", "hearts");
     await pick("2", "clubs");
-    assert.match(await result(), /Flush draw · 15 outs, 54% to improve/);
+    assert.match(await result(), /Flush draw · 15 outs, 54% by the river/);
     await chance();
     await pick("3", "hearts");
     assert.match(await result(), /Flush \(hearts\), ace high/);

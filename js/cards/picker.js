@@ -1,6 +1,6 @@
 // Picking cards with two taps: a rank, then a suit (either order). The card goes in the
-// highlighted slot and the highlight moves on. Tap a filled slot to change that card. Cards
-// already picked can't be picked twice (their keys go grey).
+// highlighted slot and the highlight moves on. Tap a filled slot to change that card, or ⌫ to
+// take back the last one. Cards already picked can't be picked twice (their keys go grey).
 //
 //   const picker = createPicker({ groups: [{ id: "you", label: "Your cards", size: 3 }], onChange })
 //   picker.slots / picker.keypad: elements to place on the page · picker.cards(): { you: [...] }
@@ -41,6 +41,20 @@ export function createPicker({ groups, onChange }) {
     draw();
   }
 
+  /** ⌫: take back the card before the highlighted slot (or the last one picked). */
+  function back() {
+    const filled = all().filter((x) => x.c !== null && !state.groups.find((g) => g.id === x.g).hidden);
+    const order = all();
+    const at = state.active ? order.findIndex((x) => x.g === state.active.g && x.i === state.active.i) : order.length;
+    const prev = filled.filter((x) => order.indexOf(x) < at).pop() || filled.pop();
+    if (!prev) return;
+    state.cards[prev.g][prev.i] = null;
+    state.active = { g: prev.g, i: prev.i };
+    state.rank = state.suit = null;
+    draw();
+    onChange(cards());
+  }
+
   function tapSlot(g, i) {
     const had = state.cards[g][i];
     state.active = { g, i };
@@ -63,7 +77,7 @@ export function createPicker({ groups, onChange }) {
           h(
             "div",
             { class: `slot-group ${g.id}` },
-            h("span", { class: "slot-label", text: g.label }),
+            g.heading ? h("span", { class: "label", text: g.heading }) : null,
             h(
               "div",
               { class: "slot-row" },
@@ -78,8 +92,7 @@ export function createPicker({ groups, onChange }) {
                     "aria-label": c === null ? `${g.label} ${i + 1}: empty${on ? ", picking now" : ""}` : `${g.label} ${i + 1}: ${longName(c)}. Tap to change`,
                     on: { click: () => tapSlot(g.id, i) },
                   },
-                  c === null ? h("span", { class: "plus", text: on ? "" : "+" }) : face(c),
-                  caption ? h("small", { text: caption }) : null
+                  c === null ? h("span", { class: "plus", text: caption || "" }) : face(c)
                 );
               })
             )
@@ -109,7 +122,9 @@ export function createPicker({ groups, onChange }) {
         SUIT_SYMBOL[s]
       );
     });
-    keypad.replaceChildren(h("div", { class: "keys ranks" }, ranks), h("div", { class: "keys suits" }, suits));
+    const anyCard = all().some((x) => x.c !== null);
+    const backKey = h("button", { type: "button", class: "key back", "aria-label": "Take back the last card", disabled: !anyCard, on: { click: back } }, "⌫");
+    keypad.replaceChildren(h("div", { class: "keys ranks" }, ranks, backKey), h("div", { class: "keys suits" }, suits));
     keypad.classList.toggle("done", !state.active);
   }
 

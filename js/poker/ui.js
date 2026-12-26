@@ -3,8 +3,8 @@
 // (js/app.js) uses these through the same interface as Teen Patti's.
 
 import { h } from "../core/dom.js";
-import { evaluate, describe, startingWords, preflopPercentile, outs, CATEGORIES } from "./engine.js";
-import { strengthWord, pct } from "../cards/odds.js";
+import { evaluate, describe, startingWords, preflopPercentile, outs, handStrength, CATEGORIES } from "./engine.js";
+import { strengthWord, pct, money } from "../cards/odds.js";
 
 /** How often each hand turns up in seven cards (yours and the board's): a standard table. */
 const HOW_OFTEN = { 8: 0.000311, 7: 0.00168, 6: 0.026, 5: 0.0303, 4: 0.0462, 3: 0.0483, 2: 0.235, 1: 0.438, 0: 0.174 };
@@ -21,7 +21,7 @@ const LESSON = {
   8: "The best hand there is.",
 };
 
-const caption = ["Flop", "", "", "Turn", "River"];
+const caption = ["Flop", "Flop", "Flop", "Turn", "River"];
 
 function hand({ cards: { you, board } }) {
   if (!board.length) {
@@ -42,7 +42,8 @@ function hand({ cards: { you, board } }) {
   const extra = [];
   if (tableOnly && tableOnly.score === e.score) extra.push("Your best hand is all on the table: everyone shares it.");
   if (o.draws.length) extra.push(`Drawing: ${o.draws.join("; ")}.`);
-  let beats = null;
+  const now = handStrength(you, board);
+  const beats = [`Beats ${pct(now)} of all hands right now`];
   if (o.outs) {
     const toCome = 5 - board.length;
     const unseen = 52 - 2 - board.length;
@@ -50,9 +51,9 @@ function hand({ cards: { you, board } }) {
     const by = Math.round((1 - miss) * 100); // exact chance one of them comes (quick rule: outs × 4 on the flop, × 2 on the turn)
     extra.push(`${o.outs} card${o.outs === 1 ? "" : "s"} improve${o.outs === 1 ? "s" : ""} you (${o.byHand.map((x) => `${x.name.toLowerCase()} ${x.cards}`).join(", ")}): ${by}% chance one comes by the river. Quick rule: outs × ${toCome === 2 ? 4 : 2} = ${o.outs * (toCome === 2 ? 4 : 2)}%.`);
     const name = o.draws.length ? o.draws[0].split(" (")[0] : "Can improve";
-    beats = `${name[0].toUpperCase()}${name.slice(1)} · ${o.outs} outs, ${by}% to improve by the river`;
+    beats.push(`${name[0].toUpperCase()}${name.slice(1)} · ${o.outs} outs, ${by}% by the river`);
   }
-  return { title: describe(e, all), tag: CATEGORIES.find((c) => c.cat === e.cat).name, weak: e.cat === 0, beats, note: [LESSON[e.cat], ...extra].join(" ") };
+  return { title: describe(e, all), tag: CATEGORIES.find((c) => c.cat === e.cat).name, weak: e.cat === 0, strength: strengthWord(now), beats, note: [LESSON[e.cat], ...extra].join(" ") };
 }
 
 function learn() {
@@ -74,7 +75,7 @@ export default {
   label: "Hold'em",
   groups: () => [
     { id: "you", label: "Your cards", size: 2 },
-    { id: "board", label: "Table", size: 5, captions: caption },
+    { id: "board", label: "Table", heading: "Table", size: 5, captions: caption },
   ],
   canBlind: false,
   maxPlayers: 8,
@@ -84,7 +85,10 @@ export default {
   hint: (cards) =>
     cards.you.length < 2 ? (cards.you.length ? "1 more card" : "Pick your 2 cards: a rank, then a suit") : "The flop is 3 cards: add all three",
   hand,
-  simArgs: ({ cards, opponents, top }) => ({ hole: cards.you, board: cards.board, opponents, top, trials: 20000 }),
+  ladder: CATEGORIES.map((c) => c.name),
+  simArgs: ({ cards, opponents, range }) => ({ hole: cards.you, board: cards.board, opponents, range }),
+  /** How much: a bet of about 60% of the pot; a raise to about three times the bet. */
+  size: (verdict, pot, call) => (verdict === "bet" && pot > 0 ? `about ${money(Math.round(pot * 0.6))}` : verdict === "raise" && call > 0 ? `to about ${money(call * 3)}` : ""),
   /** One more round of everyone calling the same amount. */
   roundAmount: ({ opponents }, stake) => stake * (opponents + 1),
   words: { raise: "Raise", call: "Call", close: "Close call", fold: "Fold", bet: "Bet", check: "Check" },

@@ -5,14 +5,25 @@
 // average over many hands; below it, it loses money on average. Pure functions only.
 
 /**
- * How the other players have been betting tells you something about their cards: someone
- * who keeps raising usually holds more than a random hand. `top` is the share of all hands
- * they are assumed to hold (1 = any hand).
+ * How the other players have been betting tells you something about their cards: someone who
+ * keeps raising usually holds more than a random hand. Each style is a soft range (see weight()
+ * in sim.js): hands stronger than `center` (the share of hands they beat) are likely still in,
+ * weaker ones unlikely. In poker after the flop, `board` is the same idea for how well their hand
+ * ranks on this board (a flush or straight draw counts as `drawAs`), and `postCenter` loosens
+ * how much their starting hand still matters.
  */
 export const STYLES = {
-  any: { label: "Any", top: 1, words: "any cards (no idea, or they're playing blind)" },
-  staying: { label: "Staying in", top: 0.6, words: "a better-than-average hand (they keep paying to stay in)" },
-  raising: { label: "Raising", top: 0.25, words: "a strong hand (they keep raising)" },
+  any: { label: "Any", range: null, words: "any cards (no idea, or they're playing blind)" },
+  staying: {
+    label: "Staying in",
+    range: { center: 0.4, slope: 14, postCenter: 0.2, board: { center: 0.45, slope: 12, drawAs: 0.7 } },
+    words: "better-than-average hands, the kind people keep paying with",
+  },
+  raising: {
+    label: "Raising",
+    range: { center: 0.72, slope: 16, postCenter: 0.35, board: { center: 0.85, slope: 16, drawAs: 0.8 } },
+    words: "strong hands, the kind people raise with",
+  },
 };
 
 const MARGIN = 0.04; // within this of break-even, it's too close to call either way

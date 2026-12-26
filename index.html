@@ -33,46 +33,57 @@
       <button type="button" class="icon-btn" id="menu" aria-label="Menu" aria-haspopup="dialog">⋯</button>
     </header>
 
-    <section class="result" id="result" aria-live="polite"></section>
+    <section class="panel result" id="result" aria-live="polite"></section>
 
-    <section class="hand">
-      <div id="slots"></div>
-      <div class="hand-tools">
-        <button type="button" class="chip" id="blind" aria-pressed="false" hidden>Playing blind</button>
-        <button type="button" class="chip" id="new">New hand</button>
+    <section class="panel hand" aria-label="Your cards">
+      <div class="panel-head">
+        <span class="label" id="hand-label">Your cards</span>
+        <div class="actions">
+          <button type="button" class="chip" id="blind" aria-pressed="false" hidden>Blind</button>
+          <button type="button" class="chip" id="new">New hand</button>
+        </div>
       </div>
+      <div id="slots"></div>
+      <div id="keypad"></div>
     </section>
 
-    <section id="keypad"></section>
-
-    <section class="table-inputs" aria-label="The table">
-      <div class="field players">
-        <span>Other players</span>
+    <section class="panel table" aria-label="The table">
+      <div class="row-field">
+        <span class="label">Other players</span>
         <div class="stepper">
           <button type="button" id="fewer" aria-label="One player fewer">−</button>
           <b id="players" aria-live="polite">2</b>
           <button type="button" id="more" aria-label="One player more">+</button>
         </div>
       </div>
-      <div class="field players" id="blind-row" hidden>
-        <span>Of them, playing blind</span>
+      <div class="row-field" id="blind-row" hidden>
+        <span class="label">Of them, playing blind</span>
         <div class="stepper">
           <button type="button" id="bfewer" aria-label="One blind player fewer">−</button>
           <b id="blind-opp" aria-live="polite">0</b>
           <button type="button" id="bmore" aria-label="One blind player more">+</button>
         </div>
       </div>
-      <div class="field">
-        <span id="style-label">They're playing</span>
-        <div class="seg small" role="radiogroup" aria-labelledby="style-label" id="style"></div>
+      <div class="col-field">
+        <span class="label" id="style-label">How they're playing</span>
+        <div class="seg" role="radiogroup" aria-labelledby="style-label" id="style"></div>
       </div>
       <div class="money">
-        <div class="field"><label for="pot">Pot</label><input id="pot" inputmode="decimal" autocomplete="off" placeholder="0" enterkeyhint="next"><button type="button" class="chip mini" id="round" hidden>+ a round</button></div>
-        <label class="field"><span id="call-label">To stay in</span><input id="call" inputmode="decimal" autocomplete="off" placeholder="0" enterkeyhint="done"></label>
+        <div class="col-field">
+          <label class="label" for="pot">Pot</label>
+          <div class="input-wrap">
+            <input id="pot" inputmode="decimal" autocomplete="off" placeholder="0" enterkeyhint="next">
+            <button type="button" class="in-btn" id="round" hidden aria-label="Add a round of stakes to the pot">+0</button>
+          </div>
+        </div>
+        <div class="col-field">
+          <label class="label" for="call" id="call-label">To stay in</label>
+          <div class="input-wrap"><input id="call" inputmode="decimal" autocomplete="off" placeholder="0" enterkeyhint="done"></div>
+        </div>
       </div>
     </section>
 
-    <p class="foot">Odds, not certainties. Nothing you enter leaves this phone.</p>
+    <p class="foot">Odds, not certainties · Nothing leaves this phone</p>
   </main>
 
   <div class="scrim" id="scrim" hidden></div>

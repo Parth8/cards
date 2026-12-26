@@ -4,7 +4,8 @@
 //   Two pair · Pair · High card
 // Pure functions only. Tested in tests/poker.test.mjs.
 
-import { rankOf, suitOf, rankName, rankPlural, rankChar, SUIT_NAME, remaining, draw, rng } from "../cards/deck.js";
+import { rankOf, suitOf, rankName, rankPlural, rankChar, SUIT_NAME, remaining, draw, rng, combinations } from "../cards/deck.js";
+import { weight, sampler, dealFree, simulate, share } from "../cards/sim.js";
 import { PREFLOP } from "./preflop.js";
 
 export const CATEGORIES = [
@@ -207,53 +208,136 @@ function draws(hole, board, now) {
   return out;
 }
 
+/* ---------------- how players who stay in play ---------------- */
+
+/** A flush or straight draw for these hole cards on this board (cheap check, for ranges). */
+function drawing(hole, board) {
+  const all = [...hole, ...board];
+  for (let s = 0; s < 4; s++) if (all.filter((c) => suitOf(c) === s).length === 4 && hole.some((c) => suitOf(c) === s)) return true;
+  let mask = 0;
+  for (const c of all) mask |= 1 << rankOf(c);
+  if (mask & (1 << 14)) mask |= 1 << 1;
+  for (let lo = 1; lo <= 10; lo++) {
+    let n = 0;
+    for (let r = lo; r < lo + 5; r++) if (mask & (1 << r)) n++;
+    if (n === 4 && hole.some((c) => rankOf(c) >= lo && rankOf(c) < lo + 5)) return true;
+  }
+  return false;
+}
+
+/**
+ * Where each hand an opponent could hold ranks on this board right now: a map from score to the
+ * share of their possible hands it beats (0–1). Built once per question.
+ */
+function boardTable(board, dead) {
+  const scores = [];
+  for (const h of combinations(remaining([...dead, ...board]), 2)) scores.push(evaluate([...h, ...board]).score);
+  scores.sort((a, b) => a - b);
+  const pct = new Map();
+  for (let i = 0; i < scores.length; ) {
+    let j = i;
+    while (j < scores.length && scores[j] === scores[i]) j++;
+    pct.set(scores[i], (i + (j - i) / 2) / scores.length);
+    i = j;
+  }
+  return pct;
+}
+
+/**
+ * How likely a player is to still be in holding `h`, given how they've been playing (`range`,
+ * see STYLES in cards/odds.js). Before the flop: how good a starting hand it is. After it,
+ * mostly how well it ranks on this board (a draw counts as a decent hand), and a little how
+ * good it was to start with.
+ */
+function weighOpponent(h, board, range, table) {
+  if (!range) return 1;
+  const pre = preflopOrder().get(startingHand(h));
+  if (board.length < 3 || !range.board) return weight(range, pre);
+  let now = table.get(evaluate([...h, ...board]).score);
+  if (board.length < 5 && drawing(h, board)) now = Math.max(now, range.board.drawAs);
+  return weight({ center: range.postCenter, slope: range.slope }, pre) * weight(range.board, now);
+}
+
 /* ---------------- the chance of winning ---------------- */
 
 /**
- * Win chance against `opponents` players, by simulating the cards still to come and their hands.
- *   top: opponents' starting hands are in the top share of all hands (1 = any two cards)
- * Returns { win, tie, equity } where equity = win + a fair share of ties.
+ * Win chance against `opponents` players, from the cards still to come and the hands they could
+ * hold (weighted by `range`; null = any two cards). Exact against one player on the turn or
+ * river; otherwise deals until precise to `precision` (`trials` at most).
+ * Returns { win, tie, equity, exact } where equity = win + a fair share of ties.
  */
-export function winChance({ hole, board = [], opponents = 1, top = 1, trials = 20000, seed } = {}) {
-  const random = rng(seed);
+export function winChance({ hole, board = [], opponents = 1, range = null, trials = 80000, precision = 0.003, seed } = {}) {
   const pool = remaining([...hole, ...board]);
-  const floor = 1 - top;
-  const order = preflopOrder();
-  const inRange = (h) => top >= 1 || order.get(startingHand(h)) >= floor;
+  const table = range && board.length >= 3 ? boardTable(board, hole) : null;
+  if (opponents === 1 && board.length >= 4) return exactHeadsUp(hole, board, pool, range, table);
+  const random = rng(seed);
   const toCome = 5 - board.length;
+  const hands = [...combinations(pool, 2)];
+  const pick = sampler(hands, hands.map((h) => weighOpponent(h, board, range, table)), random);
+  const used = new Uint8Array(52);
+  const known = [...hole, ...board];
+  return simulate(
+    () => {
+      used.fill(0);
+      for (const c of known) used[c] = 1;
+      const opp = [];
+      for (let p = 0; p < opponents; p++) {
+        const h = pick(used);
+        used[h[0]] = used[h[1]] = 1;
+        opp.push(h);
+      }
+      const full = toCome ? [...board, ...dealFree(pool, toCome, used, random)] : board;
+      const me = evaluate([...hole, ...full]).score;
+      let best = -1;
+      let level = 0;
+      for (const h of opp) {
+        const s = evaluate([...h, ...full]).score;
+        if (s > best) {
+          best = s;
+          level = 1;
+        } else if (s === best) level++;
+      }
+      return share(me, best, level);
+    },
+    { trials, precision }
+  );
+}
+
+/** One opponent, turn or river: every hand they could hold (and every river), weighted. */
+function exactHeadsUp(hole, board, pool, range, table) {
+  const opps = [];
+  for (const h of combinations(pool, 2)) opps.push({ h, w: weighOpponent(h, board, range, table) });
+  const rivers = board.length === 5 ? [null] : pool;
+  let n = 0;
   let win = 0;
   let tie = 0;
-  let equity = 0;
-  for (let k = 0; k < trials; k++) {
-    let at = 0;
-    const hands = [];
-    for (let p = 0; p < opponents; p++) {
-      let h;
-      for (let tries = 0; tries < 60; tries++) {
-        h = draw(pool, 2, random, at);
-        if (inRange(h)) break;
-      }
-      hands.push(h);
-      at += 2;
-    }
-    const full = toCome ? [...board, ...draw(pool, toCome, random, at)] : board;
+  for (const r of rivers) {
+    const full = r === null ? board : [...board, r];
     const me = evaluate([...hole, ...full]).score;
-    let best = -1;
-    let level = 0;
-    for (const h of hands) {
+    for (const { h, w } of opps) {
+      if (r !== null && (h[0] === r || h[1] === r)) continue;
       const s = evaluate([...h, ...full]).score;
-      if (s > best) {
-        best = s;
-        level = 1;
-      } else if (s === best) level++;
-    }
-    if (me > best) {
-      win++;
-      equity += 1;
-    } else if (me === best) {
-      tie++;
-      equity += 1 / (level + 1);
+      n += w;
+      if (me > s) win += w;
+      else if (me === s) tie += w;
     }
   }
-  return { win: win / trials, tie: tie / trials, equity: equity / trials };
+  return { win: win / n, tie: tie / n, equity: (win + tie / 2) / n, exact: true };
+}
+
+/**
+ * After the flop: the share of all hands an opponent could hold that yours beats right now,
+ * before any more cards come (ties count half). Exact.
+ */
+export function handStrength(hole, board) {
+  if (board.length < 3) return null;
+  const me = evaluate([...hole, ...board]).score;
+  let n = 0;
+  let beat = 0;
+  for (const h of combinations(remaining([...hole, ...board]), 2)) {
+    const s = evaluate([...h, ...board]).score;
+    n++;
+    beat += me > s ? 1 : me === s ? 0.5 : 0;
+  }
+  return beat / n;
 }

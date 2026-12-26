@@ -4,7 +4,7 @@
 
 import { h } from "../core/dom.js";
 import { evaluate, percentile, categoryCounts, CATEGORIES, A23 } from "./engine.js";
-import { strengthWord, pct } from "../cards/odds.js";
+import { strengthWord, pct, money } from "../cards/odds.js";
 
 /** One line on what this kind of hand means, to learn strong from weak while playing. */
 const LESSON = {
@@ -60,7 +60,10 @@ export default {
   ready: (cards, blind) => blind || cards.you.length === 3,
   hint: (cards) => (cards.you.length ? `${3 - cards.you.length} more card${cards.you.length === 2 ? "" : "s"}` : "Pick your 3 cards: a rank, then a suit"),
   hand,
-  simArgs: ({ cards, blind, opponents, blindOpp, top, rules }) => ({ mine: blind ? null : cards.you, opponents, blind: blindOpp, top, a23: rules.a23, trials: 30000 }),
+  ladder: CATEGORIES.map((c) => c.name),
+  simArgs: ({ cards, blind, opponents, blindOpp, range, rules }) => ({ mine: blind ? null : cards.you, opponents, blind: blindOpp, range, a23: rules.a23 }),
+  /** How much, when it says raise: a raise in Teen Patti doubles the chaal. */
+  size: (verdict, pot, call) => (verdict === "raise" && call > 0 ? `to ${money(call * 2)}` : ""),
   /**
    * One more round of everyone paying: blind players pay half a seen player's chaal. `stake`
    * is your own: a seen chaal if you've seen your cards, a blind stake if you're blind.

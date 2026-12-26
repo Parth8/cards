@@ -32,7 +32,7 @@ const ctx = () => ({
   blind: state.blind,
   opponents: state.opponents,
   blindOpp: ui().canBlind ? Math.min(state.blindOpp, state.opponents) : 0,
-  top: STYLES[state.style].top,
+  range: STYLES[state.style].range,
   rules: state.rules,
 });
 const simKey = (c) => JSON.stringify([state.game, ui().simArgs(c)]);
@@ -77,7 +77,7 @@ function drawControls() {
   $("#blind-opp").textContent = String(state.blindOpp);
   $("#bfewer").disabled = state.blindOpp <= 0;
   $("#bmore").disabled = state.blindOpp >= state.opponents;
-  $("#style-label").textContent = ui().canBlind ? "The seen players are" : "They're playing";
+  $("#style-label").textContent = ui().canBlind ? "How the seen players are playing" : "How they're playing";
   drawRound();
   $("#call-label").textContent = ui().callLabel;
   $("#call").placeholder = ui().callHint;
@@ -98,7 +98,8 @@ function drawRound() {
   const call = amount($("#call"));
   const add = call > 0 ? ui().roundAmount(ctx(), call) : 0;
   $("#round").hidden = !add;
-  $("#round").textContent = `+ a round (${money(add)})`;
+  $("#round").textContent = `+${money(add)}`;
+  $("#round").title = `Add a round: everyone pays the stake (${money(add)})`;
   $("#round").dataset.add = String(add);
 }
 
@@ -131,8 +132,11 @@ function render() {
   const box = $("#result");
   drawRound();
   if (!ui().ready(cards, state.blind)) {
-    box.className = "result empty";
-    box.replaceChildren(h("p", { class: "hint", text: ui().hint(cards) }));
+    box.className = "panel result empty";
+    box.replaceChildren(
+      h("p", { class: "hint", text: ui().hint(cards) }),
+      h("ol", { class: "ladder", "aria-label": "Hands, best first" }, ui().ladder.map((name) => h("li", { text: name })))
+    );
     return;
   }
   const hand = ui().hand(c);
@@ -140,29 +144,31 @@ function render() {
   const result = sim && sim.result;
   const pot = amount($("#pot"));
   const call = amount($("#call"));
-  const d = result ? decide({ equity: result.equity, pot: pot || 0, call: call || 0, opponents: state.opponents }) : null;
-  if (d && isNaN(pot) && isNaN(call)) d.verdict = "none";
+  let d = result ? decide({ equity: result.equity, pot: pot || 0, call: call || 0, opponents: state.opponents }) : null;
+  if (d && isNaN(pot) && isNaN(call)) d = { ...d, verdict: "none" };
+  const against = `${state.opponents} player${state.opponents === 1 ? "" : "s"}`;
+  const lines = [].concat(hand.beats || []);
+  if (result && result.headsUp !== undefined) lines.push(`One-on-one with a seen player: ${pct(result.headsUp)}`);
 
-  box.className = `result${d ? ` v-${d.verdict}` : ""}`;
+  box.className = `panel result${d ? ` v-${d.verdict}` : ""}`;
   box.replaceChildren(
     ...[
-    h(
-      "div",
-      { class: "r-hand" },
-      h("b", { class: "r-title", text: hand.title }),
-      h("span", { class: `tag${hand.weak ? " weak" : ""}`, text: hand.tag }),
-      hand.strength ? h("span", { class: "tag soft", text: hand.strength }) : null
-    ),
-    hand.beats ? h("p", { class: "r-beats", text: hand.beats }) : null,
-    h(
-      "div",
-      { class: "r-odds" },
-      h("span", { class: "r-num", text: result ? `${sim.final ? "" : "≈"}${pct(result.equity)}` : "…" }),
-      h("span", { class: "r-sub", text: `chance to win against ${state.opponents} player${state.opponents === 1 ? "" : "s"}${state.style === "any" ? "" : ` (${STYLES[state.style].label.toLowerCase()})`}` })
-    ),
-    result ? meter(result.equity, d) : null,
-    d ? advice(d, result) : null,
-    btn("Why?", () => whySheet(cards, hand, result, d, pot, call), "link why"),
+      h(
+        "div",
+        { class: "r-top" },
+        h("b", { class: "r-title", text: hand.title }),
+        h("span", { class: `tag${hand.weak ? " weak" : ""}`, text: hand.tag }),
+        hand.strength ? h("span", { class: "tag soft", text: hand.strength }) : null
+      ),
+      lines.length ? h("div", { class: "r-lines" }, lines.map((t) => h("p", { text: t }))) : null,
+      h(
+        "div",
+        { class: "r-main" },
+        h("span", { class: "r-num", text: result ? `${sim.final ? "" : "≈"}${pct(result.equity)}` : "…" }),
+        h("span", { class: "r-sub" }, "chance to win against ", h("b", { text: against }), state.style === "any" ? "" : `, ${STYLES[state.style].label.toLowerCase()}`)
+      ),
+      meter(result ? result.equity : 0, d),
+      advice(d, result, pot, call, hand, cards),
     ].filter(Boolean)
   );
 }
@@ -178,15 +184,25 @@ function meter(equity, d) {
   );
 }
 
-function advice(d, result) {
-  const words = ui().words;
-  if (d.verdict === "none") return h("p", { class: "r-advice none" }, "Add the pot and the stake to see if it pays.");
+/** The verdict row (with the "Why?" button at its end), and a line of detail under it. */
+function advice(d, result, pot, call, hand, cards) {
+  const why = btn("Why?", () => whySheet(cards, hand, result, d, pot, call), "why");
+  if (!d) return h("div", { class: "r-advice" }, h("span", { class: "r-wait", text: "Working it out…" }), why);
+  if (d.verdict === "none") return h("div", { class: "r-advice" }, h("span", { class: "r-wait", text: "Add the pot and the stake to see if it pays" }), why);
+  const g = ui();
+  const size = g.size ? g.size(d.verdict, pot || 0, call || 0) : "";
   const detail =
     d.verdict === "bet" || d.verdict === "check"
-      ? `Nothing to put in${d.verdict === "bet" ? ": you're likely ahead" : ""}.`
+      ? `Nothing to put in${d.verdict === "bet" ? ": you're likely ahead" : ""}`
       : `Needs ${pct(d.breakEven)} to break even · ${d.ev >= 0 ? "+" : "−"}${money(Math.abs(d.ev))} on average`;
-  const tip = ui().tip({ ...ctx(), verdict: d.verdict, equity: result.equity });
-  return h("div", { class: "r-advice" }, h("span", { class: "dot", "aria-hidden": "true" }), h("b", { text: words[d.verdict] }), h("span", { class: "r-detail", text: detail }), tip ? h("p", { class: "r-tip", text: tip }) : null);
+  const tip = g.tip({ ...ctx(), verdict: d.verdict, equity: result.equity });
+  return h(
+    "div",
+    { class: "r-verdict" },
+    h("div", { class: "r-advice" }, h("span", { class: "dot", "aria-hidden": "true" }), h("b", { class: "r-word", text: g.words[d.verdict] }), size ? h("span", { class: "r-size", text: size }) : null, why),
+    h("p", { class: "r-detail", text: detail }),
+    tip ? h("p", { class: "r-detail", text: tip }) : null
+  );
 }
 
 /* ---------------- sheets ---------------- */
@@ -194,7 +210,7 @@ function advice(d, result) {
 function whySheet(cards, hand, result, d, pot, call) {
   const g = ui();
   const parts = [];
-  parts.push(h("h3", { text: hand.title }), h("p", { text: [hand.beats ? `${hand.beats}.` : "", hand.note].filter(Boolean).join(" ") }));
+  parts.push(h("h3", { text: hand.title }), h("p", { text: [...[].concat(hand.beats || []).map((b) => `${b}.`), hand.note].filter(Boolean).join(" ") }));
   if (result) {
     parts.push(
       h("h3", { text: "Chance to win" }),
@@ -248,8 +264,8 @@ function menuSheet() {
 function aboutSheet() {
   openSheet(
     "How it works",
-    h("p", { text: "Your chance to win is worked out from your cards against every hand the others could hold, for the cards still unseen. With one opponent in Teen Patti it's exact; otherwise the rest of the deck is dealt thousands of times and the wins counted." }),
-    h("p", { text: "How they're playing narrows their hands: Staying in means a better-than-average hand (the top 60%); Raising means a strong one (the top 25%)." }),
+    h("p", { text: "Your chance to win is worked out from your cards against every hand the others could hold, for the cards still unseen. One opponent in Teen Patti, or on the turn or river in Hold'em, is exact; otherwise the rest of the deck is dealt until the answer is within about half a percent." }),
+    h("p", { text: "How they're playing shapes their hands, with a soft edge (people bluff now and then): Staying in leans to better-than-average hands, Raising to strong ones. In Hold'em after the flop it's mostly whether the board hit them: a pair or better, or a draw. Blind players in Teen Patti hold any hand." }),
     h("p", { text: "Does it pay: if your chance of winning is above the stake ÷ (pot + stake), putting the money in wins on average. Below it, folding keeps your money." }),
     h("p", { class: "note", text: "Teen Patti: standard rules (A-K-Q highest sequence, then A-2-3). Variations like Muflis or jokers aren't covered. Nothing you enter leaves this phone." })
   );

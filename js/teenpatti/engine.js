@@ -7,6 +7,7 @@
 // Pure functions only. Tested in tests/teenpatti.test.mjs.
 
 import { rankOf, suitOf, rankChar, rankName, rankPlural, SUIT_NAME, remaining, draw, combinations, rng } from "../cards/deck.js";
+import { weight, sampler, dealFree, simulate, share } from "../cards/sim.js";
 
 export const CATEGORIES = [
   { cat: 6, name: "Trail", also: "three of a kind, also called a set or trio", example: "K♠ K♥ K♦" },
@@ -118,19 +119,19 @@ export function categoryCounts(a23 = "second") {
 /* ---------------- the chance of winning against the other players ---------------- */
 
 /**
- * Win chance against `opponents` players. Those who've seen their cards and stayed in hold
- * hands in the top `top` share of all hands (1 = any hand; 0.25 = only hands better than three
- * quarters of all hands); `blind` of them haven't looked, so theirs are any hand.
+ * Win chance against `opponents` players. `blind` of them haven't looked at their cards, so
+ * they hold any hand; the others have seen theirs and stayed in, so they hold hands from
+ * `range` (a soft range: see weight() in cards/sim.js; null = any hand).
  *   mine: your three cards, or null if you're playing blind (your hand is unknown too)
  *   a23: the house rule for A-2-3 (see A23)
- * Exact for one opponent with known cards; otherwise a simulation of `trials` deals.
- * Returns { win, tie, equity } where equity = win + a fair share of ties.
+ * Exact for one opponent with known cards (every hand they could hold, weighted by how likely
+ * they'd still be in with it); otherwise deals until precise to `precision` (`trials` at most).
+ * Returns { win, tie, equity, exact } where equity = win + a fair share of ties.
  */
-export function winChance({ mine = null, opponents = 1, blind = 0, top = 1, a23 = "second", trials = 30000, seed } = {}) {
+export function winChance({ mine = null, opponents = 1, blind = 0, range = null, a23 = "second", trials = 80000, precision = 0.003, seed } = {}) {
   const t = allHands(a23);
-  const floor = 1 - top; // seen opponents' hands must beat this share of all hands
   const score = (h) => evaluate(h, a23).score;
-  const inRange = (h, p) => p < blind || top >= 1 || t.pct.get(score(h)) >= floor;
+  const weigh = (h, p) => (p < blind ? 1 : weight(range, t.pct.get(score(h))));
 
   if (mine && opponents === 1) {
     const me = score(mine);
@@ -138,45 +139,42 @@ export function winChance({ mine = null, opponents = 1, blind = 0, top = 1, a23 
     let win = 0;
     let tie = 0;
     for (const h of combinations(remaining(mine), 3)) {
-      if (!inRange(h, 0)) continue;
-      n++;
+      const w = weigh(h, 0);
       const s = score(h);
-      if (me > s) win++;
-      else if (me === s) tie++;
+      n += w;
+      if (me > s) win += w;
+      else if (me === s) tie += w;
     }
     return { win: win / n, tie: tie / n, equity: (win + tie / 2) / n, exact: true };
   }
 
   const random = rng(seed);
   const pool = remaining(mine || []);
-  let win = 0;
-  let tie = 0;
-  let equity = 0;
-  for (let k = 0; k < trials; k++) {
-    let at = 0;
-    const me = score(mine || draw(pool, 3, random, (at += 3) - 3));
-    let best = -1;
-    let level = 0; // how many opponents share the best score
-    for (let p = 0; p < opponents; p++) {
-      let h;
-      for (let tries = 0; tries < 60; tries++) {
-        h = draw(pool, 3, random, at);
-        if (inRange(h, p)) break;
+  const hands = [...combinations(pool, 3)];
+  const anyHand = sampler(hands, hands.map(() => 1), random);
+  const seenHand = range ? sampler(hands, hands.map((h) => weigh(h, opponents)), random) : anyHand;
+  const used = new Uint8Array(52);
+  return simulate(
+    () => {
+      used.fill(0);
+      let me;
+      if (mine) {
+        for (const c of mine) used[c] = 1;
+        me = score(mine);
+      } else me = score(dealFree(pool, 3, used, random));
+      let best = -1;
+      let level = 0; // how many opponents share the best score
+      for (let p = 0; p < opponents; p++) {
+        const h = (p < blind ? anyHand : seenHand)(used);
+        for (const c of h) used[c] = 1;
+        const s = score(h);
+        if (s > best) {
+          best = s;
+          level = 1;
+        } else if (s === best) level++;
       }
-      at += 3;
-      const s = score(h);
-      if (s > best) {
-        best = s;
-        level = 1;
-      } else if (s === best) level++;
-    }
-    if (me > best) {
-      win++;
-      equity += 1;
-    } else if (me === best) {
-      tie++;
-      equity += 1 / (level + 1);
-    }
-  }
-  return { win: win / trials, tie: tie / trials, equity: equity / trials, exact: false };
+      return share(me, best, level);
+    },
+    { trials, precision }
+  );
 }
